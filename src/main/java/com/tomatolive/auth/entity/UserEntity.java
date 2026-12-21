@@ -19,6 +19,12 @@ public class UserEntity {
     @Column(name = "id", length = 64, nullable = false)
     private String id;
 
+    @Column(name = "email", length = 320)
+    private String email;
+
+    @Column(name = "password_hash", length = 100)
+    private String passwordHash;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "role", length = 32, nullable = false)
     private Role role;
@@ -39,8 +45,30 @@ public class UserEntity {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
     }
 
+    public static UserEntity register(
+            String id,
+            String email,
+            String passwordHash,
+            Role role,
+            int capacity,
+            Instant createdAt
+    ) {
+        UserEntity user = new UserEntity(id, role, capacity, createdAt);
+        user.email = Objects.requireNonNull(email, "email must not be null");
+        user.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash must not be null");
+        return user;
+    }
+
     public String getId() {
         return id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
     }
 
     public Role getRole() {
