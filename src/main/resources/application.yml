@@ -32,9 +32,11 @@ springdoc:
     path: /docs
 
 app:
-  auth:
-    jwt-secret: ${JWT_SECRET:}
+  jwt:
+    secret: ${JWT_SECRET:}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
   eval:
     hooks-enabled: ${EVAL_HOOKS_ENABLED:false}
-  payments:
-    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
+  payment:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:whsec_aiopen_r2_test}
+    signature-tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}

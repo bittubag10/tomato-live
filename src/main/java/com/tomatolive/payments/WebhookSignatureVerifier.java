@@ -8,25 +8,35 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HexFormat;
 
 @Component
 public class WebhookSignatureVerifier {
 
     private static final String HMAC_SHA256 = "HmacSHA256";
+    private static final long DEFAULT_TOLERANCE_SECONDS = 300L;
+
     private final AppProperties properties;
 
     public WebhookSignatureVerifier(AppProperties properties) {
         this.properties = properties;
     }
 
+    public enum VerificationResult {
+        VALID,
+        MISSING_OR_MALFORMED,
+        EXPIRED,
+        INVALID_SIGNATURE
+    }
+
     /**
      * Verifies X-Signature header of the form: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>.
      */
-    public boolean verify(String signatureHeader, byte[] rawBody) {
-        String secret = properties.payments() != null ? properties.payments().webhookSecret() : null;
+    public VerificationResult verifyWithReason(String signatureHeader, byte[] rawBody) {
+        String secret = properties.payment() != null ? properties.payment().webhookSecret() : null;
         if (signatureHeader == null || signatureHeader.isBlank() || secret == null || secret.isBlank() || rawBody == null) {
-            return false;
+            return VerificationResult.MISSING_OR_MALFORMED;
         }
 
         String timestamp = null;
@@ -47,17 +57,39 @@ public class WebhookSignatureVerifier {
         }
 
         if (timestamp == null || timestamp.isBlank() || v1Hex == null || v1Hex.isBlank()) {
-            return false;
+            return VerificationResult.MISSING_OR_MALFORMED;
         }
 
-        byte[] expectedBytes = computeHmacSha256(secret, timestamp, rawBody);
+        long parsedTimestamp;
+        try {
+            parsedTimestamp = Long.parseLong(timestamp);
+        } catch (NumberFormatException ex) {
+            return VerificationResult.MISSING_OR_MALFORMED;
+        }
+
+        long tolerance = properties.payment() != null && properties.payment().signatureToleranceSeconds() > 0
+                ? properties.payment().signatureToleranceSeconds()
+                : DEFAULT_TOLERANCE_SECONDS;
+        long ageSeconds = Math.abs(Instant.now().getEpochSecond() - parsedTimestamp);
+        if (ageSeconds > tolerance) {
+            return VerificationResult.EXPIRED;
+        }
+
         byte[] actualBytes;
         try {
             actualBytes = HexFormat.of().parseHex(v1Hex);
         } catch (IllegalArgumentException ex) {
-            return false;
+            return VerificationResult.MISSING_OR_MALFORMED;
         }
-        return MessageDigest.isEqual(expectedBytes, actualBytes);
+
+        byte[] expectedBytes = computeHmacSha256(secret, timestamp, rawBody);
+        return MessageDigest.isEqual(expectedBytes, actualBytes)
+                ? VerificationResult.VALID
+                : VerificationResult.INVALID_SIGNATURE;
+    }
+
+    public boolean verify(String signatureHeader, byte[] rawBody) {
+        return verifyWithReason(signatureHeader, rawBody) == VerificationResult.VALID;
     }
 
     private static byte[] computeHmacSha256(String secret, String timestamp, byte[] rawBody) {

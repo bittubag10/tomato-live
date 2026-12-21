@@ -1,40 +1,73 @@
 package com.tomatolive.config;
 
+import com.tomatolive.auth.JwtAuthenticationFilter;
+import com.tomatolive.auth.JwtTokenService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
+            AppProperties appProperties,
+            JwtTokenService jwtTokenService,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver
     ) throws Exception {
+        AuthenticationEntryPoint entryPoint = (req, res, authEx) ->
+                exceptionResolver.resolveException(req, res, null, authEx);
+
+        JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(jwtTokenService, entryPoint);
+
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/docs", "/docs/**", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .requestMatchers("/api/payments/webhook").permitAll()
-                        // TODO(M2): Enforce JWT authentication and role-based access on protected /api/** routes
-                        .requestMatchers("/api/**").permitAll()
-                        .anyRequest().authenticated()
-                )
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers(
+                            "/docs",
+                            "/docs/**",
+                            "/swagger-ui/**",
+                            "/v3/api-docs/**",
+                            "/api/payments/webhook",
+                            "/actuator/health"
+                    ).permitAll();
+
+                    if (appProperties.eval() != null && appProperties.eval().hooksEnabled()) {
+                        auth.requestMatchers("/api/eval/actors").permitAll();
+                    }
+
+                    auth.requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                            .requestMatchers(HttpMethod.POST, "/api/orders/*/status")
+                            .hasAnyRole("RESTAURANT", "RIDER", "ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/orders/*").authenticated()
+                            .requestMatchers(HttpMethod.GET, "/api/orders/*/track").authenticated()
+                            .requestMatchers(HttpMethod.POST, "/api/riders/*/location").hasRole("RIDER")
+                            .requestMatchers(HttpMethod.GET, "/api/riders/*/offers").hasRole("RIDER")
+                            .requestMatchers(HttpMethod.POST, "/api/riders/*/offers/*/accept").hasRole("RIDER")
+                            .requestMatchers(HttpMethod.POST, "/api/support/ask").authenticated()
+                            .requestMatchers("/api/**").authenticated()
+                            .anyRequest().authenticated();
+                })
                 .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint((req, res, authEx) ->
-                                exceptionResolver.resolveException(req, res, null, authEx))
+                        .authenticationEntryPoint(entryPoint)
                         .accessDeniedHandler((req, res, accessEx) ->
                                 exceptionResolver.resolveException(req, res, null, accessEx))
-                );
+                )
+                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
