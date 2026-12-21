@@ -13,11 +13,15 @@ import com.tomatolive.orders.entity.OrderEntity;
 import com.tomatolive.orders.mapper.OrderMapper;
 import com.tomatolive.orders.repository.OrderRepository;
 import com.tomatolive.orders.service.OrderService;
+import com.tomatolive.tracking.event.OrderStatusChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
@@ -30,6 +34,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderStateMachine stateMachine;
     private final OrderMapper orderMapper;
     private final DispatchPublisher dispatchPublisher;
+    private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate requiresNewTx;
 
     public OrderServiceImpl(
@@ -37,12 +42,14 @@ public class OrderServiceImpl implements OrderService {
             OrderStateMachine stateMachine,
             OrderMapper orderMapper,
             DispatchPublisher dispatchPublisher,
+            ApplicationEventPublisher eventPublisher,
             PlatformTransactionManager transactionManager
     ) {
         this.orderRepository = orderRepository;
         this.stateMachine = stateMachine;
         this.orderMapper = orderMapper;
         this.dispatchPublisher = dispatchPublisher;
+        this.eventPublisher = eventPublisher;
         this.requiresNewTx = new TransactionTemplate(transactionManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -111,11 +118,28 @@ public class OrderServiceImpl implements OrderService {
         enforceTransitionPermission(order, targetStatus, principal);
         stateMachine.validateTransition(order.getStatus(), targetStatus, order.getPaymentStatus());
 
-        order.applyStatus(targetStatus, Instant.now());
+        Instant now = Instant.now();
+        order.applyStatus(targetStatus, now);
         OrderEntity saved = orderRepository.saveAndFlush(order);
+        eventPublisher.publishEvent(new OrderStatusChangedEvent(
+                saved.getId(),
+                saved.getStatus(),
+                saved.getRiderId(),
+                now
+        ));
 
         if (targetStatus == OrderStatus.READY) {
-            dispatchPublisher.enqueueOrderReady(saved.getId());
+            String readyOrderId = saved.getId();
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        dispatchPublisher.enqueueOrderReady(readyOrderId);
+                    }
+                });
+            } else {
+                dispatchPublisher.enqueueOrderReady(readyOrderId);
+            }
         }
 
         return orderMapper.toResponse(saved);

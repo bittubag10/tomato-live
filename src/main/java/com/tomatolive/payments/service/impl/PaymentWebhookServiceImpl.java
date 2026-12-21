@@ -8,6 +8,8 @@ import com.tomatolive.payments.mapper.PaymentWebhookMapper;
 import com.tomatolive.payments.repository.ProcessedWebhookEventRepository;
 import com.tomatolive.payments.security.WebhookSignatureVerifier;
 import com.tomatolive.payments.service.PaymentWebhookService;
+import com.tomatolive.tracking.event.OrderStatusChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
@@ -26,19 +28,22 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
     private final OrderRepository orderRepository;
     private final ObjectMapper objectMapper;
     private final PaymentWebhookMapper paymentWebhookMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public PaymentWebhookServiceImpl(
             WebhookSignatureVerifier signatureVerifier,
             ProcessedWebhookEventRepository webhookEventRepository,
             OrderRepository orderRepository,
             ObjectMapper objectMapper,
-            PaymentWebhookMapper paymentWebhookMapper
+            PaymentWebhookMapper paymentWebhookMapper,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.signatureVerifier = signatureVerifier;
         this.webhookEventRepository = webhookEventRepository;
         this.orderRepository = orderRepository;
         this.objectMapper = objectMapper;
         this.paymentWebhookMapper = paymentWebhookMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -89,7 +94,16 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
                 && event.data().orderId() != null
                 && !event.data().orderId().isBlank()) {
             orderRepository.findById(event.data().orderId())
-                    .ifPresent(order -> order.markPaidAndAcceptIfPlaced(Instant.now()));
+                    .ifPresent(order -> {
+                        Instant now = Instant.now();
+                        order.markPaidAndAcceptIfPlaced(now);
+                        eventPublisher.publishEvent(new OrderStatusChangedEvent(
+                                order.getId(),
+                                order.getStatus(),
+                                order.getRiderId(),
+                                now
+                        ));
+                    });
         }
 
         return paymentWebhookMapper.toProcessedResponse(event.id());

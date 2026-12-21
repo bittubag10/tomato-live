@@ -5,9 +5,12 @@ import com.tomatolive.auth.domain.Role;
 import com.tomatolive.common.error.ApiException;
 import com.tomatolive.riders.dto.request.UpdateRiderLocationRequest;
 import com.tomatolive.riders.dto.response.OnlineRiderLocation;
+import com.tomatolive.riders.dto.response.RiderCoordinates;
 import com.tomatolive.riders.dto.response.RiderLocationResponse;
 import com.tomatolive.riders.mapper.RiderMapper;
 import com.tomatolive.riders.service.RiderLocationService;
+import com.tomatolive.tracking.event.RiderLocationUpdatedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.GeoResult;
 import org.springframework.data.geo.GeoResults;
@@ -22,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class RiderLocationServiceImpl implements RiderLocationService {
@@ -32,10 +36,16 @@ public class RiderLocationServiceImpl implements RiderLocationService {
 
     private final StringRedisTemplate redisTemplate;
     private final RiderMapper riderMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public RiderLocationServiceImpl(StringRedisTemplate redisTemplate, RiderMapper riderMapper) {
+    public RiderLocationServiceImpl(
+            StringRedisTemplate redisTemplate,
+            RiderMapper riderMapper,
+            ApplicationEventPublisher eventPublisher
+    ) {
         this.redisTemplate = redisTemplate;
         this.riderMapper = riderMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -50,6 +60,7 @@ public class RiderLocationServiceImpl implements RiderLocationService {
 
         Instant now = Instant.now();
         redisTemplate.opsForValue().set(RIDER_ALIVE_PREFIX + riderId, now.toString(), HEARTBEAT_TTL);
+        eventPublisher.publishEvent(new RiderLocationUpdatedEvent(riderId, request.lat(), request.lng(), now));
 
         return riderMapper.toLocationResponse(
                 riderId,
@@ -58,6 +69,19 @@ public class RiderLocationServiceImpl implements RiderLocationService {
                 now,
                 HEARTBEAT_TTL.toSeconds()
         );
+    }
+
+    @Override
+    public Optional<RiderCoordinates> getLastKnownLocation(String riderId) {
+        if (riderId == null || riderId.isBlank()) {
+            return Optional.empty();
+        }
+        List<Point> positions = redisTemplate.opsForGeo().position(RIDER_GEO_KEY, riderId);
+        if (positions == null || positions.isEmpty() || positions.get(0) == null) {
+            return Optional.empty();
+        }
+        Point point = positions.get(0);
+        return Optional.of(new RiderCoordinates(point.getY(), point.getX()));
     }
 
     @Override

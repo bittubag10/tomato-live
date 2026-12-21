@@ -5,6 +5,10 @@ spring:
   application:
     name: tomato-live
 
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.vectorstore.redis.autoconfigure.RedisVectorStoreAutoConfiguration
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/tomato_live}
     username: ${SPRING_DATASOURCE_USERNAME:tomato}
