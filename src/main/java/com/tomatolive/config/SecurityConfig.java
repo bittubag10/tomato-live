@@ -1,7 +1,7 @@
 package com.tomatolive.config;
 
-import com.tomatolive.auth.JwtAuthenticationFilter;
-import com.tomatolive.auth.JwtTokenService;
+import com.tomatolive.auth.security.JwtAuthenticationFilter;
+import com.tomatolive.auth.service.JwtTokenService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
