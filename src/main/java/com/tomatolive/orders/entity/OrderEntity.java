@@ -1,7 +1,11 @@
 package com.tomatolive.orders.entity;
 
+import com.tomatolive.orders.domain.OrderStatus;
+import com.tomatolive.orders.domain.PaymentStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -30,11 +34,13 @@ public class OrderEntity {
     @Column(name = "idempotency_key", length = 128, nullable = false, unique = true)
     private String idempotencyKey;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 32, nullable = false)
-    private String status;
+    private OrderStatus status;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "payment_status", length = 32, nullable = false)
-    private String paymentStatus;
+    private PaymentStatus paymentStatus;
 
     @Column(name = "total", precision = 12, scale = 2, nullable = false)
     private BigDecimal total;
@@ -58,6 +64,31 @@ public class OrderEntity {
     protected OrderEntity() {
     }
 
+    public static OrderEntity create(
+            String id,
+            String customerId,
+            String restaurantId,
+            String idempotencyKey,
+            BigDecimal total,
+            double destLat,
+            double destLng,
+            Instant now
+    ) {
+        OrderEntity order = new OrderEntity();
+        order.id = Objects.requireNonNull(id, "id must not be null");
+        order.customerId = Objects.requireNonNull(customerId, "customerId must not be null");
+        order.restaurantId = Objects.requireNonNull(restaurantId, "restaurantId must not be null");
+        order.idempotencyKey = Objects.requireNonNull(idempotencyKey, "idempotencyKey must not be null");
+        order.status = OrderStatus.PLACED;
+        order.paymentStatus = PaymentStatus.PENDING;
+        order.total = Objects.requireNonNull(total, "total must not be null");
+        order.destLat = destLat;
+        order.destLng = destLng;
+        order.createdAt = Objects.requireNonNull(now, "now must not be null");
+        order.updatedAt = now;
+        return order;
+    }
+
     public String getId() {
         return id;
     }
@@ -78,11 +109,11 @@ public class OrderEntity {
         return idempotencyKey;
     }
 
-    public String getStatus() {
+    public OrderStatus getStatus() {
         return status;
     }
 
-    public String getPaymentStatus() {
+    public PaymentStatus getPaymentStatus() {
         return paymentStatus;
     }
 
@@ -110,10 +141,15 @@ public class OrderEntity {
         return updatedAt;
     }
 
+    public void applyStatus(OrderStatus targetStatus, Instant now) {
+        this.status = Objects.requireNonNull(targetStatus, "targetStatus must not be null");
+        this.updatedAt = Objects.requireNonNull(now, "now must not be null");
+    }
+
     public void markPaidAndAcceptIfPlaced(Instant now) {
-        this.paymentStatus = "PAID";
-        if ("PLACED".equals(this.status)) {
-            this.status = "ACCEPTED";
+        this.paymentStatus = PaymentStatus.PAID;
+        if (this.status == OrderStatus.PLACED) {
+            this.status = OrderStatus.ACCEPTED;
         }
         this.updatedAt = Objects.requireNonNull(now, "now must not be null");
     }

@@ -50,12 +50,12 @@ public class SecurityConfig {
                         auth.requestMatchers("/api/eval/actors").permitAll();
                     }
 
-                    auth.requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                    auth.requestMatchers(HttpMethod.POST, "/api/orders").hasAnyRole("CUSTOMER", "ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/orders/*/status")
-                            .hasAnyRole("RESTAURANT", "RIDER", "ADMIN")
+                            .hasAnyRole("CUSTOMER", "RESTAURANT", "RIDER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/orders/*").authenticated()
                             .requestMatchers(HttpMethod.GET, "/api/orders/*/track").authenticated()
-                            .requestMatchers(HttpMethod.POST, "/api/riders/*/location").hasRole("RIDER")
+                            .requestMatchers(HttpMethod.POST, "/api/riders/*/location").hasAnyRole("RIDER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/riders/*/offers").hasRole("RIDER")
                             .requestMatchers(HttpMethod.POST, "/api/riders/*/offers/*/accept").hasRole("RIDER")
                             .requestMatchers(HttpMethod.POST, "/api/support/ask").authenticated()

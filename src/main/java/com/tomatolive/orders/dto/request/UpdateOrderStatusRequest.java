@@ -1,6 +1,9 @@
 package com.tomatolive.orders.dto.request;
 
+import com.tomatolive.orders.domain.OrderStatus;
+import jakarta.validation.constraints.NotNull;
+
 public record UpdateOrderStatusRequest(
-        String status
+        @NotNull OrderStatus status
 ) {
 }

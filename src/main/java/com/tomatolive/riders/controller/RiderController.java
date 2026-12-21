@@ -1,12 +1,16 @@
 package com.tomatolive.riders.controller;
 
+import com.tomatolive.auth.domain.ActorPrincipal;
 import com.tomatolive.config.OpenApiConfig;
 import com.tomatolive.riders.dto.request.UpdateRiderLocationRequest;
 import com.tomatolive.riders.dto.response.RiderLocationResponse;
+import com.tomatolive.riders.service.RiderLocationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,14 +26,20 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
 public class RiderController {
 
+    private final RiderLocationService riderLocationService;
+
+    public RiderController(RiderLocationService riderLocationService) {
+        this.riderLocationService = riderLocationService;
+    }
+
     @PostMapping("/{id}/location")
-    @ResponseStatus(HttpStatus.NOT_IMPLEMENTED)
+    @ResponseStatus(HttpStatus.OK)
     @Operation(summary = "Update rider coordinates and 60s presence TTL")
     public RiderLocationResponse updateLocation(
             @PathVariable String id,
-            @RequestBody(required = false) UpdateRiderLocationRequest request
+            @Valid @RequestBody UpdateRiderLocationRequest request,
+            @AuthenticationPrincipal ActorPrincipal principal
     ) {
-        // TODO(M5): Update rider GEO coordinates and 60s offline TTL heartbeat in Redis
-        return new RiderLocationResponse("TODO", "POST /api/riders/" + id + "/location");
+        return riderLocationService.updateLocation(id, request, principal);
     }
 }
