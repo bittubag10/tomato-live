@@ -16,6 +16,8 @@ public interface OrderRepository extends JpaRepository<OrderEntity, String> {
 
     Optional<OrderEntity> findByIdempotencyKey(String idempotencyKey);
 
+    List<OrderEntity> findByStatusAndRiderIdIsNull(OrderStatus status);
+
     List<OrderEntity> findByRiderIdAndStatusNotIn(String riderId, Collection<OrderStatus> statuses);
 
     @Modifying

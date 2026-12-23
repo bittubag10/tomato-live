@@ -142,16 +142,20 @@ public class DispatchServiceImpl implements DispatchService {
     public void offerNextRider(String orderId) {
         OrderEntity order = orderRepository.findById(orderId).orElse(null);
         if (order == null || order.getStatus() != OrderStatus.READY || order.getRiderId() != null) {
-            log.warn("Skipping dispatch for order {}: status={}, riderId={}",
+            log.warn("Dispatch skipped: orderId={}, restaurantId={}, orderStatus={}, paymentStatus={}, riderId={}, skipReason={}",
                     orderId,
+                    order != null ? order.getRestaurantId() : null,
                     order != null ? order.getStatus() : "NOT_FOUND",
-                    order != null ? order.getRiderId() : null);
+                    order != null ? order.getPaymentStatus() : null,
+                    order != null ? order.getRiderId() : null,
+                    order == null ? "ORDER_NOT_FOUND" : (order.getRiderId() != null ? "ALREADY_ASSIGNED" : "ORDER_NOT_READY"));
             return;
         }
 
         Instant now = Instant.now();
         if (dispatchOfferRepository.existsByOrderIdAndStatusAndExpiresAtAfter(orderId, OfferStatus.PENDING, now)) {
-            log.info("Skipping dispatch for order {}: active PENDING offer already exists", orderId);
+            log.info("Dispatch skipped: orderId={}, restaurantId={}, orderStatus={}, paymentStatus={}, skipReason=ACTIVE_PENDING_OFFER_EXISTS",
+                    orderId, order.getRestaurantId(), order.getStatus(), order.getPaymentStatus());
             return;
         }
 
@@ -166,24 +170,28 @@ public class DispatchServiceImpl implements DispatchService {
                 CANDIDATE_LIMIT
         );
         if (candidates.isEmpty()) {
-            log.warn("No online riders found within {} km for order {} (dest={}, {}); check rider:alive:<id> 60s TTL",
-                    SEARCH_RADIUS_KM, orderId, order.getDestLat(), order.getDestLng());
+            log.warn("Dispatch skipped: orderId={}, restaurantId={}, orderStatus={}, paymentStatus={}, candidateCount=0, skipReason=NO_ONLINE_RIDERS_IN_RADIUS_OR_TTL_EXPIRED",
+                    orderId, order.getRestaurantId(), order.getStatus(), order.getPaymentStatus());
             return;
         }
 
         for (OnlineRiderLocation candidate : candidates) {
             String riderId = candidate.riderId();
             if (excludedRiderIds.contains(riderId)) {
+                log.debug("Dispatch candidate skipped: orderId={}, riderId={}, skipReason=RIDER_ALREADY_OFFERED", orderId, riderId);
                 continue;
             }
 
             UserEntity rider = userRepository.findById(riderId).orElse(null);
             if (rider == null || rider.getRole() != Role.RIDER) {
+                log.debug("Dispatch candidate skipped: orderId={}, riderId={}, skipReason=RIDER_NOT_FOUND_OR_ROLE", orderId, riderId);
                 continue;
             }
 
             long activeCount = orderAssignmentRepository.countActiveAssignmentsForRider(riderId);
             if (activeCount >= rider.getCapacity()) {
+                log.debug("Dispatch candidate skipped: orderId={}, riderId={}, activeCount={}, capacity={}, skipReason=RIDER_AT_CAPACITY",
+                        orderId, riderId, activeCount, rider.getCapacity());
                 continue;
             }
 
@@ -196,15 +204,18 @@ public class DispatchServiceImpl implements DispatchService {
             );
             try {
                 dispatchOfferRepository.saveAndFlush(offer);
-                log.info("Created dispatch offer {} for order {} -> rider {}", offer.getOfferId(), orderId, riderId);
+                log.info("Dispatch offer created: offerId={}, orderId={}, restaurantId={}, riderId={}, orderStatus={}, paymentStatus={}, candidateCount={}",
+                        offer.getOfferId(), orderId, order.getRestaurantId(), riderId,
+                        order.getStatus(), order.getPaymentStatus(), candidates.size());
             } catch (DataIntegrityViolationException ex) {
                 log.debug("Offer already exists for order {} and rider {}", orderId, riderId);
             }
             return;
         }
 
-        log.warn("No eligible online rider found for order {} (candidates={}, excluded={})",
-                orderId, candidates.size(), excludedRiderIds.size());
+        log.warn("Dispatch skipped: orderId={}, restaurantId={}, orderStatus={}, paymentStatus={}, candidateCount={}, excludedCount={}, skipReason=ALL_CANDIDATES_INELIGIBLE",
+                orderId, order.getRestaurantId(), order.getStatus(), order.getPaymentStatus(),
+                candidates.size(), excludedRiderIds.size());
     }
 
     @Override
@@ -219,8 +230,25 @@ public class DispatchServiceImpl implements DispatchService {
             if (expired == 1) {
                 OrderEntity order = orderRepository.findById(offer.getOrderId()).orElse(null);
                 if (order != null && order.getStatus() == OrderStatus.READY && order.getRiderId() == null) {
+                    log.info("Dispatch offer expired and order re-enqueued: offerId={}, orderId={}, riderId={}",
+                            offer.getOfferId(), order.getId(), offer.getRiderId());
                     dispatchPublisher.enqueueOrderReady(order.getId());
                 }
+            }
+        }
+    }
+
+    @Override
+    @Transactional
+    public void dispatchPendingReadyOrders() {
+        List<OrderEntity> readyUnassigned = orderRepository.findByStatusAndRiderIdIsNull(OrderStatus.READY);
+        if (readyUnassigned.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        for (OrderEntity order : readyUnassigned) {
+            if (!dispatchOfferRepository.existsByOrderIdAndStatusAndExpiresAtAfter(order.getId(), OfferStatus.PENDING, now)) {
+                offerNextRider(order.getId());
             }
         }
     }

@@ -11,9 +11,12 @@ public class OrderStateMachine {
             throw ApiException.conflict("ILLEGAL_STATE_TRANSITION", "Order status transition cannot be null");
         }
         if (current == target) {
+            String hint = current == OrderStatus.ACCEPTED
+                    ? " (auto-accepted on payment confirmation); next valid transition is READY or CANCELLED"
+                    : "";
             throw ApiException.conflict(
                     "ILLEGAL_STATE_TRANSITION",
-                    "Order is already in status " + current
+                    "Order is already in status " + current + hint
             );
         }
 

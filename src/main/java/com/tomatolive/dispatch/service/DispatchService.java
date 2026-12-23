@@ -13,4 +13,6 @@ public interface DispatchService {
     void offerNextRider(String orderId);
 
     void expireOverdueOffersAndRequeue();
+
+    void dispatchPendingReadyOrders();
 }

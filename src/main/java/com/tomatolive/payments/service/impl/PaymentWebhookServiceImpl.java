@@ -9,6 +9,8 @@ import com.tomatolive.payments.repository.ProcessedWebhookEventRepository;
 import com.tomatolive.payments.security.WebhookSignatureVerifier;
 import com.tomatolive.payments.service.PaymentWebhookService;
 import com.tomatolive.tracking.event.OrderStatusChangedEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,7 @@ import java.time.Instant;
 @Service
 public class PaymentWebhookServiceImpl implements PaymentWebhookService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentWebhookServiceImpl.class);
     private static final String EVENT_PAYMENT_SUCCEEDED = "payment.succeeded";
 
     private final WebhookSignatureVerifier signatureVerifier;
@@ -86,6 +89,7 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
 
         int inserted = webhookEventRepository.insertIfAbsent(event.id(), event.type());
         if (inserted == 0) {
+            log.info("Webhook duplicate ignored: eventId={}, type={}", event.id(), event.type());
             return paymentWebhookMapper.toDuplicateResponse(event.id());
         }
 
@@ -93,17 +97,21 @@ public class PaymentWebhookServiceImpl implements PaymentWebhookService {
                 && event.data() != null
                 && event.data().orderId() != null
                 && !event.data().orderId().isBlank()) {
-            orderRepository.findById(event.data().orderId())
-                    .ifPresent(order -> {
-                        Instant now = Instant.now();
-                        order.markPaidAndAcceptIfPlaced(now);
-                        eventPublisher.publishEvent(new OrderStatusChangedEvent(
-                                order.getId(),
-                                order.getStatus(),
-                                order.getRiderId(),
-                                now
-                        ));
-                    });
+            String orderId = event.data().orderId();
+            orderRepository.findById(orderId).ifPresentOrElse(order -> {
+                var previousStatus = order.getStatus();
+                Instant now = Instant.now();
+                order.markPaidAndAcceptIfPlaced(now);
+                log.info("Webhook processed payment.succeeded: eventId={}, orderId={}, previousStatus={}, newStatus={}, paymentStatus={}",
+                        event.id(), order.getId(), previousStatus, order.getStatus(), order.getPaymentStatus());
+                eventPublisher.publishEvent(new OrderStatusChangedEvent(
+                        order.getId(),
+                        order.getStatus(),
+                        order.getRiderId(),
+                        now
+                ));
+            }, () -> log.warn("Webhook payment.succeeded referenced unknown order: eventId={}, orderId={}",
+                    event.id(), orderId));
         }
 
         return paymentWebhookMapper.toProcessedResponse(event.id());

@@ -50,7 +50,11 @@ public class OrderController {
 
     @PostMapping("/{id}/status")
     @ResponseStatus(HttpStatus.OK)
-    @Operation(summary = "Transition order status")
+    @Operation(
+            summary = "Transition order status",
+            description = "Transitions an order through PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED (or CANCELLED from PLACED/ACCEPTED). "
+                    + "Note: verified payment.succeeded webhooks automatically transition PLACED -> ACCEPTED."
+    )
     public OrderResponse transitionStatus(
             @PathVariable String id,
             @Valid @RequestBody UpdateOrderStatusRequest request,

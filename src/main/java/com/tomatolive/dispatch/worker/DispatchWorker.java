@@ -45,4 +45,13 @@ public class DispatchWorker {
             log.error("Failed to sweep expired dispatch offers", ex);
         }
     }
+
+    @Scheduled(fixedDelayString = "${app.dispatch.ready-sweep-interval-ms:2000}")
+    public void sweepReadyUnassignedOrders() {
+        try {
+            dispatchService.dispatchPendingReadyOrders();
+        } catch (Exception ex) {
+            log.error("Failed to sweep READY unassigned orders", ex);
+        }
+    }
 }
