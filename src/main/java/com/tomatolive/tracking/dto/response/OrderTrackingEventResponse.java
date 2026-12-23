@@ -14,6 +14,8 @@ public record OrderTrackingEventResponse(
         @JsonProperty("rider_id") String riderId,
         Double lat,
         Double lng,
+        @JsonProperty("eta_seconds") Long etaSeconds,
+        @JsonProperty("eta_minutes") Long etaMinutes,
         Instant timestamp
 ) {
 }

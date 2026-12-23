@@ -31,6 +31,9 @@ public class TrackingServiceImpl implements TrackingService {
 
     private static final Logger log = LoggerFactory.getLogger(TrackingServiceImpl.class);
     private static final long SSE_TIMEOUT_MS = 300_000L;
+    private static final double EARTH_RADIUS_KM = 6371.0;
+    private static final double URBAN_SPEED_KMH = 25.0;
+    private static final long MIN_EN_ROUTE_ETA_SECONDS = 60L;
     private static final List<OrderStatus> TERMINAL_STATUSES = List.of(OrderStatus.DELIVERED, OrderStatus.CANCELLED);
 
     private final OrderService orderService;
@@ -66,13 +69,15 @@ public class TrackingServiceImpl implements TrackingService {
                 ? riderLocationService.getLastKnownLocation(order.riderId()).orElse(null)
                 : null;
 
-        OrderTrackingEventResponse snapshot = new OrderTrackingEventResponse(
+        OrderTrackingEventResponse snapshot = buildEvent(
                 "snapshot",
                 order.id(),
                 order.status(),
                 order.riderId(),
                 coords != null ? coords.lat() : null,
                 coords != null ? coords.lng() : null,
+                order.destLat(),
+                order.destLng(),
                 Instant.now()
         );
         sendToEmitter(orderId, emitter, "snapshot", snapshot);
@@ -90,14 +95,17 @@ public class TrackingServiceImpl implements TrackingService {
         RiderCoordinates coords = event.riderId() != null
                 ? riderLocationService.getLastKnownLocation(event.riderId()).orElse(null)
                 : null;
+        OrderEntity order = orderRepository.findById(event.orderId()).orElse(null);
 
-        OrderTrackingEventResponse payload = new OrderTrackingEventResponse(
+        OrderTrackingEventResponse payload = buildEvent(
                 "status_update",
                 event.orderId(),
                 event.status(),
                 event.riderId(),
                 coords != null ? coords.lat() : null,
                 coords != null ? coords.lng() : null,
+                order != null ? order.getDestLat() : null,
+                order != null ? order.getDestLng() : null,
                 event.timestamp()
         );
         broadcast(event.orderId(), emitters, "status_update", payload);
@@ -118,17 +126,77 @@ public class TrackingServiceImpl implements TrackingService {
             if (emitters == null || emitters.isEmpty()) {
                 continue;
             }
-            OrderTrackingEventResponse payload = new OrderTrackingEventResponse(
+            OrderTrackingEventResponse payload = buildEvent(
                     "location_update",
                     order.getId(),
                     order.getStatus(),
                     event.riderId(),
                     event.lat(),
                     event.lng(),
+                    order.getDestLat(),
+                    order.getDestLng(),
                     event.timestamp()
             );
             broadcast(order.getId(), emitters, "location_update", payload);
         }
+    }
+
+    private static OrderTrackingEventResponse buildEvent(
+            String eventType,
+            String orderId,
+            OrderStatus status,
+            String riderId,
+            Double riderLat,
+            Double riderLng,
+            Double destLat,
+            Double destLng,
+            Instant timestamp
+    ) {
+        Long etaSeconds = computeEtaSeconds(status, riderLat, riderLng, destLat, destLng);
+        Long etaMinutes = etaSeconds == null
+                ? null
+                : (etaSeconds == 0L ? 0L : Math.max(1L, Math.round(etaSeconds / 60.0)));
+
+        return new OrderTrackingEventResponse(
+                eventType,
+                orderId,
+                status,
+                riderId,
+                riderLat,
+                riderLng,
+                etaSeconds,
+                etaMinutes,
+                timestamp
+        );
+    }
+
+    public static Long computeEtaSeconds(
+            OrderStatus status,
+            Double riderLat,
+            Double riderLng,
+            Double destLat,
+            Double destLng
+    ) {
+        if (status == OrderStatus.DELIVERED) {
+            return 0L;
+        }
+        if (status == OrderStatus.CANCELLED || riderLat == null || riderLng == null
+                || destLat == null || destLng == null) {
+            return null;
+        }
+        double distanceKm = haversineKm(riderLat, riderLng, destLat, destLng);
+        long rawSeconds = Math.round((distanceKm / URBAN_SPEED_KMH) * 3600.0);
+        return Math.max(MIN_EN_ROUTE_ETA_SECONDS, rawSeconds);
+    }
+
+    private static double haversineKm(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return EARTH_RADIUS_KM * c;
     }
 
     private void broadcast(

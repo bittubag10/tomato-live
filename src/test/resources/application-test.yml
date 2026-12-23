@@ -1,0 +1,17 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
+      - org.springframework.ai.vectorstore.redis.autoconfigure.RedisVectorStoreAutoConfiguration
+  data:
+    jpa:
+      repositories:
+        enabled: false
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:test-jwt-secret-at-least-32-bytes-long-for-hs256}
+  eval:
+    hooks-enabled: true
